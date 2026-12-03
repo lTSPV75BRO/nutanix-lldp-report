@@ -27,41 +27,59 @@ Use this tool at your own risk. Ensure proper permissions and testing in non-pro
 
 ## Requirements
 
-- Go 1.20+ environment (To build)
-- SSH access configured on hosts
-- Nutanix Prism Central API credentials
+- Go 1.25.4+ (to build)
+- SSH access to Linux hosts. Remote collection uses `ip`, `ethtool`, `lspci`,
+  `dmidecode`, and `lldpctl`.
+- Nutanix Prism Central API credentials when using `--pcs`.
+
+Windows binaries are supported as launchers, including Windows path expansion
+for `~`. They still collect data from Linux hosts; Windows is not a supported
+remote host operating system.
 
 ## Usage
 
-### Basic Usage
+### Basic usage
 
-- To query via Prism Central API:
+```sh
+# Discover hosts through Prism Central.
 getTor --pcs
 
-
-- To query via direct host IPs:
+# Read direct host addresses from host_ips.txt.
 getTor
+```
 
 
 ### Flags
 
-| Flag                       | Description                                                      | Example                                |
-|----------------------------|------------------------------------------------------------------|----------------------------------------|
-| `-apipass`               | API password (overrides config/env)                              | `-apipass mypassword`                |
-| `-sshpass`               | SSH password (overrides config/env)                                | `-sshpass mysshpassword`             |
-| `-sshkey`                | Path to SSH private key (preferred over password)                | `-sshkey /path/to/private/key`       |
-| `-config`                | Path to config file (without extension)                           | `-config custom_config`              |
-| `-create-config`         | Generate a dummy config file and exit                            | `-create-config`                     |
-| `-debug`                 | Enable verbose debug output                                        | `-debug`                            |
-| `-insecure-skip`         | Skip TLS certificate verification                                 | `-insecure-skip`                     |
-| `-insecure-ssh`         | Skip SSH host key verification (NOT recommended)                   | `-insecure-ssh`                     |
-| `-show-env`                 | Display environment variables that can be used                | `-show-env`                            |
-| `-ssh-known-hosts`         | Path to SSH known_hosts file (defaults to ~/.ssh/known_hosts)   |`-ssh-known-hosts /path/to/known_hosts` |
-| `-version`               | Show version and build details                                    | `-version`                          |
+| Flag | Description |
+|---|---|
+| `--pcs` | Discover hosts through Prism Central. |
+| `--apipass` | API password; prefer `GETTOR_API_PASS` or `api_pass` in a mode-0600 config file. |
+| `--sshpass` | SSH password; prefer `GETTOR_SSH_PASS` or key authentication. |
+| `--sshkey` | SSH private-key path. Use `ssh_key_passphrase` for an encrypted key. |
+| `--known-hosts` | `known_hosts` file used to verify known SSH host keys. |
+| `--api-ca` | PEM CA bundle used to validate Prism Central TLS. |
+| `--insecure-tls` | Skip Prism Central TLS validation. Use only for a trusted self-signed endpoint. |
+| `--config` | Configuration file path; its extension is optional. |
+| `--create-config` | Create a secure sample configuration and exit. |
+| `--debug` | Save remote-command output in `debug_dir` with owner-only permissions. |
+| `--version` | Show version and build metadata. |
 
-### Example
+```sh
+getTor --pcs --sshkey ~/.ssh/id_rsa --known-hosts ~/.ssh/known_hosts
+```
 
-```getTor -pcs -apipass mypassword -sshkey ~/.ssh/id_rsa -create-config```
+Passwords supplied as flags can be visible in the process list. Prefer
+environment variables or a configuration file with mode `0600`.
+
+### SSH host-key behavior
+
+When `ssh_known_hosts` or `--known-hosts` is configured, a host with a known
+matching key is verified. An unknown host is accepted for this scan and logs
+its SHA-256 fingerprint, so inventory collection is not halted. A changed or
+revoked key is rejected and only that host is skipped. The tool does not add
+keys to `known_hosts`; review the logged fingerprint and add a trusted key
+outside the tool to make subsequent scans fully verified.
 
 
 ### Configuration File (`config.yaml`)
@@ -70,26 +88,26 @@ You can customize the operation via a YAML file:
 
 ```
 api_user: admin
-# api_pass: yourapipass_here                                # Provide your PC API password or override with --apipass or env GETTOR_API_PASS
+# api_pass: yourapipass_here       # Or GETTOR_API_PASS
 ssh_user: root
-# ssh_pass: your_ssh_password_here                          # SSH password (less secure; prefer ssh_key_file or env GETTOR_SSH_PASS)
-# ssh_key_file: /path/to/private_key                        # Preferred SSH key file path (or env GETTOR_SSH_KEY_FILE)
-pc_ip_file: pc_ips.txt                                      # File with Nutanix PC IPs for --pcs (or env GETTOR_PC_IP_FILE)
-host_ip_file: host_ips.txt                                  # File with direct host IPs (or env GETTOR_HOST_IP_FILE)
-# csv_file: lldp_neighbors.csv                              # Output CSV filename
-# max_threads: 10                                           # Max concurrent threads
-# debug_dir: debug_output                                   # Directory for debug outputs
-# max_retries: 3                                            # Max retries for operations
-# base_retry_delay_seconds: 2                               # Base delay for retries
-# api_timeout_seconds: 10                                   # API request timeout
-# ssh_timeout_seconds: 10                                   # SSH connection timeout
-# command_timeout_seconds: 5                                # SSH command timeout
-# host_timeout_minutes: 2                                   # Per-host processing timeout
-# log_file: getTor.log                                      # Log file path
-# insecure_skip: false                                      # Set true to skip TLS certificate verification (NOT recommended)
-# sshknownhostsfile: "/path/to/your/known_hosts"            # Optional: Path to SSH known_hosts file. Defaults to ~/.ssh/known_hosts.
-# insecuressh: false                                        # Optional: Set to true to skip SSH host key verification. NOT RECOMMENDED.
-# debug: true                                               # Set Debug true/false # Feature not yet implemented!!
+# ssh_pass: your_ssh_password_here # Prefer ssh_key_file or GETTOR_SSH_PASS
+# ssh_key_file: /path/to/private_key
+# ssh_key_passphrase: passphrase   # For an encrypted private key
+# ssh_known_hosts: ~/.ssh/known_hosts
+# api_ca_file: /path/to/prism-ca.pem
+# insecure_skip_tls_verify: false  # true only for trusted self-signed Prism TLS
+pc_ip_file: pc_ips.txt
+host_ip_file: host_ips.txt
+# csv_file: lldp_neighbors.csv
+# max_threads: 10
+# debug_dir: debug_output
+# max_retries: 3
+# base_retry_delay_seconds: 2
+# api_timeout_seconds: 10
+# ssh_timeout_seconds: 10
+# command_timeout_seconds: 15
+# host_timeout_minutes: 2
+# log_file: getTor.log
 ```
 
 ---
@@ -116,17 +134,25 @@ Host IP,Hostname,Interface,MAC Address,PCI Slot,NIC Model,Interface Status,Peer 
 
 You can build the executable binaries for your target platform using Go. For example:
 
-Linux AMD64  
-```GOOS=linux GOARCH=amd64 go build -ldflags="-X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o getTor-linux-amd64 main.go```
+Linux AMD64
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o dist/getTor-linux-amd64 .
+```
 
-macOS AMD64  
-```GOOS=darwin GOARCH=amd64 go build -ldflags="-X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o getTor-darwin-amd64 main.go```
+macOS AMD64
+```sh
+CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o dist/getTor-darwin-amd64 .
+```
 
-macOS ARM64  
-```GOOS=darwin GOARCH=arm64 go build -ldflags="-X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o getTor-darwin-arm64 main.go```
+macOS ARM64
+```sh
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o dist/getTor-darwin-arm64 .
+```
 
-Windows AMD64  
-```GOOS=windows GOARCH=amd64 go build -ldflags="-X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o getTor-windows-amd64.exe main.go```
+Windows AMD64
+```sh
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=Cust_Version -X main.buildDate=$(date +%Y-%m-%d)" -o dist/getTor-windows-amd64.exe .
+```
 
   
 > Place your built binaries in a `dist/` folder or similar for easier management.
