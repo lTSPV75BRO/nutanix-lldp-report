@@ -1380,21 +1380,18 @@ func listInterfaces(ctx context.Context, client *ssh.Client, hostIp string) ([]s
 	if err != nil {
 		return nil, err
 	}
-	candidates := parseInterfaceNames(output)
-	interfaces := make([]string, 0, len(candidates))
-	for _, iface := range candidates {
-		physical, checkErr := isPhysicalInterface(ctx, client, hostIp, iface)
-		if checkErr != nil {
-			logger.WithError(checkErr).WithFields(logrus.Fields{
-				"host":      hostIp,
-				"interface": iface,
-			}).Warn("Unable to determine whether interface is physical; skipping interface")
-			continue
-		}
-		if physical {
-			interfaces = append(interfaces, iface)
-		}
+	physicalOutput, err := runSshCommand(
+		ctx,
+		client,
+		`for path in /sys/class/net/*; do if test -e "$path/device"; then basename "$path"; fi; done`,
+		hostIp,
+		"general",
+		commandTimeout,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list physical interfaces: %w", err)
 	}
+	interfaces := filterPhysicalInterfaces(parseInterfaceNames(output), parsePhysicalInterfaceNames(physicalOutput))
 	logger.WithField("host", hostIp).WithField("interfaces", interfaces).Debug("Found interfaces")
 	return interfaces, nil
 }
@@ -1430,16 +1427,25 @@ func safeInterfaceName(name string) bool {
 	return name != ""
 }
 
-func isPhysicalInterface(ctx context.Context, client *ssh.Client, hostIp, interfaceName string) (bool, error) {
-	if !safeInterfaceName(interfaceName) {
-		return false, fmt.Errorf("invalid interface name %q", interfaceName)
+func parsePhysicalInterfaceNames(output string) map[string]struct{} {
+	physical := make(map[string]struct{})
+	for _, line := range strings.Split(output, "\n") {
+		name := strings.TrimSpace(line)
+		if safeInterfaceName(name) {
+			physical[name] = struct{}{}
+		}
 	}
-	command := fmt.Sprintf("if test -e /sys/class/net/%s/device; then printf physical; fi", interfaceName)
-	output, err := runSshCommand(ctx, client, command, hostIp, interfaceName, commandTimeout)
-	if err != nil {
-		return false, err
+	return physical
+}
+
+func filterPhysicalInterfaces(candidates []string, physical map[string]struct{}) []string {
+	interfaces := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if _, ok := physical[candidate]; ok {
+			interfaces = append(interfaces, candidate)
+		}
 	}
-	return strings.TrimSpace(output) == "physical", nil
+	return interfaces
 }
 
 func getHostname(ctx context.Context, client *ssh.Client, hostIp string) (string, error) {

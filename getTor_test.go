@@ -286,6 +286,11 @@ func TestParseInterfaceNamesSupportsPredictableNames(t *testing.T) {
 	if joined := strings.Join(got, ","); joined != want {
 		t.Fatalf("interfaces = %q, want %q", joined, want)
 	}
+	physical := parsePhysicalInterfaceNames("eth0\nenp65s0f0\nvnet0\ninvalid;name\n")
+	filtered := filterPhysicalInterfaces(got, physical)
+	if joined := strings.Join(filtered, ","); joined != "eth0,enp65s0f0" {
+		t.Fatalf("physical interfaces = %q, want eth0,enp65s0f0", joined)
+	}
 	for _, name := range []string{"eth0", "ens160", "enp65s0f0", "bond0.42", "enp65s0f0:1"} {
 		if !safeInterfaceName(name) {
 			t.Fatalf("expected %q to be a safe interface name", name)
